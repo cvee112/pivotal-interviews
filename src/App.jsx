@@ -15,6 +15,15 @@ const iconMap = {
 const probToOdds = (prob) => prob / (1 - prob);
 const oddsToProbability = (odds) => odds / (1 + odds);
 
+// Assumed LR values for qualitative findings (when toggle enabled)
+const QUALITATIVE_LR_ASSUMPTIONS = {
+  emergency: 5.0,      // Strong clinical signal
+  diagnostic: 10.0,    // Near-pathognomonic finding
+  increases: 2.0,      // Moderate increase
+  decreases: 0.5,      // Moderate decrease
+  treatment_eligible: 1.0  // No probability change
+};
+
 // ==================== CLINICAL CALCULATORS ====================
 const clinicalCalculators = {
   heart: {
@@ -295,7 +304,7 @@ const CalculatorModal = ({ calculator, onClose }) => {
 };
 
 // ==================== NOTE GENERATOR ====================
-const generateClinicalNote = (complaintData, answers, probabilities, qualitativeChanges) => {
+const generateClinicalNote = (complaintData, answers, probabilities, qualitativeChanges, includeQualitative) => {
   const timestamp = new Date().toLocaleString();
   const positiveFindings = [];
   const negativeFindings = [];
@@ -329,7 +338,7 @@ ${positiveFindings.length > 0 ? positiveFindings.map(f => `• ${f}`).join('\n')
 PERTINENT NEGATIVES:
 ${negativeFindings.length > 0 ? negativeFindings.map(f => `• ${f}`).join('\n') : '• None documented'}
 
-DIFFERENTIAL DIAGNOSIS (by probability):
+DIFFERENTIAL DIAGNOSIS (by probability${includeQualitative ? ' - includes qualitative assumptions' : ''}):
 ${topDiagnoses.map((dx, i) => `${i + 1}. ${dx.name}: ${(dx.prob * 100).toFixed(1)}% (${dx.severity} severity)`).join('\n')}
 
 `;
@@ -359,6 +368,7 @@ const ClinicalDecisionSupport = () => {
   const [activeCalculator, setActiveCalculator] = useState(null);
   const [showNoteModal, setShowNoteModal] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [includeQualitative, setIncludeQualitative] = useState(false);
   const printRef = useRef(null);
 
   const complaintData = selectedComplaint ? clinicalData[selectedComplaint] : null;
@@ -383,16 +393,26 @@ const ClinicalDecisionSupport = () => {
         
         const dxEffect = effect[dx.id];
         
+        // Apply quantitative LR if available
         if (typeof dxEffect.lr === 'number' && dxEffect.lr > 0) {
           currentOdds = currentOdds * dxEffect.lr;
         }
         
+        // Track and optionally apply qualitative changes
         if (dxEffect.qualitative) {
           qualChanges[dx.id].push({
             question: question.text,
             effect: dxEffect.qualitative,
             answer
           });
+          
+          // Apply assumed LR when toggle is enabled
+          if (includeQualitative) {
+            const assumedLR = QUALITATIVE_LR_ASSUMPTIONS[dxEffect.qualitative];
+            if (assumedLR && assumedLR !== 1.0) {
+              currentOdds = currentOdds * assumedLR;
+            }
+          }
         }
       });
       
@@ -400,7 +420,7 @@ const ClinicalDecisionSupport = () => {
     });
     
     return { probabilities: probs, qualitativeChanges: qualChanges };
-  }, [complaintData, answers]);
+  }, [complaintData, answers, includeQualitative]);
 
   const { probabilities, qualitativeChanges } = useMemo(() => calculateProbabilities(), [calculateProbabilities]);
 
@@ -453,7 +473,9 @@ const ClinicalDecisionSupport = () => {
       complaint: complaintData.name,
       answers: answers,
       probabilities: probabilities,
-      qualitativeFindings: qualitativeChanges
+      qualitativeFindings: qualitativeChanges,
+      includeQualitativeInProbabilities: includeQualitative,
+      qualitativeLRAssumptions: includeQualitative ? QUALITATIVE_LR_ASSUMPTIONS : null
     };
     const blob = new Blob([JSON.stringify(summary, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -465,7 +487,7 @@ const ClinicalDecisionSupport = () => {
   };
 
   const copyNote = () => {
-    const note = generateClinicalNote(complaintData, answers, probabilities, qualitativeChanges);
+    const note = generateClinicalNote(complaintData, answers, probabilities, qualitativeChanges, includeQualitative);
     navigator.clipboard.writeText(note);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -534,8 +556,8 @@ const ClinicalDecisionSupport = () => {
       <div className="min-h-screen bg-slate-50 p-4">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-8">
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-800 mb-2">Pivotal Interviews</h1>
-            <p className="text-slate-600">Clinical Interview Support</p>
+            <h1 className="text-2xl sm:text-3xl font-bold text-slate-800 mb-2">Clinical Decision Support</h1>
+            <p className="text-slate-600">High-Entropy Interview Guide</p>
             <p className="text-sm text-slate-500 mt-2">Evidence-based questions with likelihood ratios from peer-reviewed literature</p>
           </div>
           
@@ -619,7 +641,7 @@ const ClinicalDecisionSupport = () => {
             </div>
             <div className="p-4">
               <pre className="whitespace-pre-wrap text-sm text-slate-700 font-mono bg-slate-50 p-4 rounded-lg">
-                {generateClinicalNote(complaintData, answers, probabilities, qualitativeChanges)}
+                {generateClinicalNote(complaintData, answers, probabilities, qualitativeChanges, includeQualitative)}
               </pre>
             </div>
           </div>
@@ -907,7 +929,27 @@ const ClinicalDecisionSupport = () => {
           {/* Diagnosis Panel */}
           <div className="space-y-4">
             <div className="bg-white rounded-xl border border-slate-200 p-3 sm:p-4 lg:sticky lg:top-20">
-              <h2 className="font-bold text-slate-800 text-sm sm:text-base mb-3 sm:mb-4">Diagnostic Probabilities</h2>
+              <div className="flex items-center justify-between mb-3 sm:mb-4">
+                <h2 className="font-bold text-slate-800 text-sm sm:text-base">Diagnostic Probabilities</h2>
+              </div>
+              
+              {/* Qualitative Toggle */}
+              <div className="mb-3 p-2 bg-slate-50 rounded-lg">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeQualitative}
+                    onChange={(e) => setIncludeQualitative(e.target.checked)}
+                    className="w-4 h-4 text-purple-600 rounded focus:ring-purple-500"
+                  />
+                  <span className="text-xs font-medium text-slate-700">Include qualitative findings</span>
+                </label>
+                {includeQualitative && (
+                  <p className="text-xs text-amber-600 mt-1 ml-6">
+                    ⚠️ Using assumed LRs: emergency=5, diagnostic=10, increases=2, decreases=0.5
+                  </p>
+                )}
+              </div>
               
               <div className="space-y-2 sm:space-y-3">
                 {complaintData.diagnoses
@@ -954,7 +996,12 @@ const ClinicalDecisionSupport = () => {
                         
                         <div className="flex justify-between mt-1">
                           <span className="text-xs text-slate-400">Base: {(baseProb * 100).toFixed(1)}%</span>
-                          <span className="text-xs text-slate-500 capitalize">{dx.severity}</span>
+                          <div className="flex items-center gap-1">
+                            {includeQualitative && qualChanges.length > 0 && (
+                              <span className="text-xs text-purple-500" title="Includes qualitative assumptions">~</span>
+                            )}
+                            <span className="text-xs text-slate-500 capitalize">{dx.severity}</span>
+                          </div>
                         </div>
                         
                         {qualChanges.length > 0 && (
@@ -999,7 +1046,15 @@ const ClinicalDecisionSupport = () => {
               
               <div className="mt-3 p-2 bg-slate-50 rounded-lg">
                 <p className="text-xs text-slate-500">
-                  Probabilities update for findings with documented LRs. Qualitative findings tracked separately.
+                  {includeQualitative ? (
+                    <>
+                      <strong className="text-purple-600">Qualitative mode:</strong> Rankings include assumed LRs for qualitative findings. Use for hypothesis generation; actual LRs may differ.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Quantitative only:</strong> Probabilities update only for findings with documented LRs. Toggle above to include qualitative findings.
+                    </>
+                  )}
                 </p>
               </div>
             </div>

@@ -556,8 +556,8 @@ const ClinicalDecisionSupport = () => {
       <div className="min-h-screen bg-slate-50 p-4">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-8">
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-800 mb-2">Clinical Decision Support</h1>
-            <p className="text-slate-600">High-Entropy Interview Guide</p>
+            <h1 className="text-2xl sm:text-3xl font-bold text-slate-800 mb-2">Pivotal Interviews</h1>
+            <p className="text-slate-600">Clinical Interview Support</p>
             <p className="text-sm text-slate-500 mt-2">Evidence-based questions with likelihood ratios from peer-reviewed literature</p>
           </div>
           
